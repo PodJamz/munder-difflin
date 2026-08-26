@@ -28,3 +28,9 @@ docs/media/MunderDifflin*.mp4
 
 # blog theme previews (local only)
 docs/blog-preview-*/
+
+# built renderer bundles must never be committed — a 12MB `index-*.js` at the
+# repo root was tracked, so every clone and every merge paid for it. The build
+# writes these into out/ and dist/; a stray hashed bundle at the root is always
+# an accident.
+/index-*.js
