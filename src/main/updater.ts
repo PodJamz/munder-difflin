@@ -44,7 +44,21 @@ import { reduceStatus, clampPercent, isNewer, installerUrl, type UpdateStatus } 
  *      downgrade is per-check, not a permanent latch.
  */
 
-const REPO = 'chaitanyagiri/munder-difflin';
+/**
+ * The release feed this build trusts.
+ *
+ * This MUST be the fork we build and sign ourselves, never the upstream author's
+ * repo. Pointed upstream (as it was), the app polls a binary we do not build,
+ * and `autoDownload` below used to fetch it: a hardened build would quietly
+ * replace itself with an upstream one and revert every hardened default in
+ * config.ts. That is a supply-chain path into an app that spawns agents holding
+ * credentials, so it is closed at the source rather than behind a flag.
+ *
+ * This fork publishes no releases today, so every path below is inert: the
+ * releases/latest poll 404s, no `tag_name` parses, nothing is emitted. It stays
+ * correct rather than merely dead if we ever do publish.
+ */
+const REPO = 'PodJamz/munder-difflin';
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
 const FALLBACK_CACHE_MS = 60 * 60 * 1000;     // 1h between releases/latest polls
 
@@ -107,9 +121,13 @@ function emit(status: UpdateStatus): void {
 
 function autoUpdateEnabled(): boolean {
   try {
-    return readConfig().autoUpdate !== false; // default ON
+    // Fail CLOSED, both here and in the catch. This used to read `!== false`
+    // with a `return true` fallback, so an unreadable or not-yet-written config
+    // enabled self-update. An update path that turns itself on when it cannot
+    // read its own settings is the one that must not exist.
+    return readConfig().autoUpdate === true;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -446,7 +464,11 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
   void (async () => {
     try {
       const autoUpdater = await loadAutoUpdater();
-      autoUpdater.autoDownload = true;
+      // Never fetch a binary on our own initiative. Detection is fine; silently
+      // pulling an executable onto the machine is not, so an available update
+      // is reported and the human chooses. `update-available` still fires, so
+      // the UI keeps working; only the unattended download is gone.
+      autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false; // install ONLY on explicit restart
       autoUpdater.on('update-available', (info) => {
         logLine(`update available: ${info.version}`);
