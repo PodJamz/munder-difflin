@@ -9,6 +9,7 @@ import { Character, paintCup } from './Character';
 import { DeskScreen } from './DeskScreen';
 import { MessageEnvelope, type MessageAct } from './MessageEnvelope';
 import { hexToNumber, DEFAULT_CHARACTER } from './cast';
+import { prefersReducedMotion } from './reducedMotion';
 import { pickSoloLine, pickExchange, type BreakSpot } from './cafeteriaLines';
 import { colors } from '@/design/tokens';
 import { loadTheme, resolveThemeMap, themeTilesetUrls } from './themeLoader';
@@ -562,7 +563,12 @@ export function OfficeFloor() {
 
       let fxClock = 0;
       const updateCoffeeRuns = (dt: number): void => {
-        fxClock += dt;
+        // Reduced motion: fxClock drives ONLY decoration (rising suds in the
+        // sink, steam off the machine), so freezing it holds those still. The
+        // busy counters below keep counting so the coffee run itself still
+        // completes: an agent must not get stuck at the sink because someone
+        // turned animations off.
+        if (!prefersReducedMotion()) fxClock += dt;
         if (sinkBusy > 0) { sinkBusy -= dt; drawSink(fxClock); }
         if (machineBusy > 0) { machineBusy -= dt; drawMachine(fxClock); }
         for (const [, rt] of runtimes) {
@@ -872,7 +878,10 @@ export function OfficeFloor() {
           }
           // doing: animate the spot; watering + smoking complete via their
           // own Character callbacks, the rest by this timer
-          drawErrandFx(spot.kind, fxFor(err.idx), err.timer);
+          // A fixed phase under reduced motion: err.timer still advances (it
+          // ends the errand), but the flicker, drips and glints it also drives
+          // are drawn at one still frame instead of looping.
+          drawErrandFx(spot.kind, fxFor(err.idx), prefersReducedMotion() ? 0 : err.timer);
           if (spot.kind !== 'water' && spot.kind !== 'smoke' && err.timer >= spot.duration) {
             releaseErrand(rt);
             rt.character.hideThought();
@@ -1278,7 +1287,10 @@ export function OfficeFloor() {
           }
         }
         // the ASK ME board pulses for attention while questions wait
-        askPulse += dt;
+        // Purely an attention pulse on the ASK ME board. Held still, the
+        // board still renders its frame at a fixed alpha, so a waiting question
+        // is just as visible; it simply stops throbbing.
+        if (!prefersReducedMotion()) askPulse += dt;
         if (askCount > 0) drawAskBoard(askPulse);
         // global watchdog: if anything has been in flight too long, hard-sync
         moveWatchdog += dt;

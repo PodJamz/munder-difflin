@@ -6,9 +6,14 @@ copyright: Copyright © 2026 Chaitanya Giri
 # releases). The release workflow still uploads assets itself (--publish never);
 # this block only stamps app-update.yml into the packaged app so the updater
 # knows which repo to poll.
+# Repointed at this fork. This block is what stamps app-update.yml into the
+# packaged app, and app-update.yml is what the NATIVE updater actually polls,
+# so leaving it upstream would keep the self-replace path open no matter what
+# the REPO constant in src/main/updater.ts says. The two must agree, and they
+# must both name the repo whose binaries we build and sign ourselves.
 publish:
   provider: github
-  owner: chaitanyagiri
+  owner: PodJamz
   repo: munder-difflin
 
 # Notarize + staple after signing, but only when APPLE_* creds are in the env

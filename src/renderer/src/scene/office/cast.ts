@@ -10,12 +10,13 @@ import { Texture } from 'pixi.js';
 import { paintPortrait, sceneFrameBufs, SCENE_W, SCENE_H } from './portraitArt';
 
 export type OfficeCharacterName =
-  | 'michael' | 'jim' | 'pam' | 'dwight' | 'kevin' | 'angela'
-  | 'oscar' | 'stanley' | 'phyllis' | 'andy' | 'kelly' | 'ryan'
-  | 'toby' | 'creed' | 'meredith';
+  | 'aijames' | 'rishi' | 'samantha' | 'moira'
+  | 'karen' | 'luis' | 'zara' | 'solomon';
 
 export interface CastMember {
   name: OfficeCharacterName;
+  /** Officer code. Shown with the name so a seat is identifiable at a glance. */
+  code: string;
   displayName: string;
   /** Signature accent color (hex) — used for the in-scene selection glow. */
   shirt: string;
@@ -23,29 +24,54 @@ export interface CastMember {
   blurb: string;
 }
 
-/** Selectable roster, in display order. */
+/**
+ * The eight officers, in board order.
+ *
+ * ─── Accent colours ─────────────────────────────────────────────────────────
+ *
+ * BRAND.md bans hues 270-350. Every accent below sits in 0-269, and that is
+ * enforced by a test rather than by trusting this comment (see
+ * test/office-cast.test.cjs), because a palette rule nobody checks is a palette
+ * rule that drifts. The three previous violations (hues 319, 283 and 326) were
+ * all on cast that this change removes, so they resolve with it.
+ *
+ * They are also spread across the wheel on purpose: two officers whose accents
+ * differ only slightly are two officers a glance cannot tell apart, which is
+ * the entire job of the accent. Solomon is near-neutral rather than a ninth
+ * hue, which suits governance and buys separation for the other seven.
+ */
 export const OFFICE_CAST: CastMember[] = [
-  { name: 'michael',  displayName: 'Michael',  shirt: '#5a6b8c', blurb: "World's best boss" },
-  { name: 'jim',      displayName: 'Jim',      shirt: '#6fa8dc', blurb: 'Salesman, prankster' },
-  { name: 'pam',      displayName: 'Pam',      shirt: '#9caf88', blurb: 'Receptionist, artist' },
-  { name: 'dwight',   displayName: 'Dwight',   shirt: '#b89b3e', blurb: 'Assistant (to the) RM' },
-  { name: 'kevin',    displayName: 'Kevin',    shirt: '#4a7ab5', blurb: 'Accounting' },
-  { name: 'angela',   displayName: 'Angela',   shirt: '#8a86a6', blurb: 'Head of accounting' },
-  { name: 'oscar',    displayName: 'Oscar',    shirt: '#7a4b6b', blurb: 'Accountant' },
-  { name: 'stanley',  displayName: 'Stanley',  shirt: '#8c5a4b', blurb: 'Sales, crossword' },
-  { name: 'phyllis',  displayName: 'Phyllis',  shirt: '#b08bbf', blurb: 'Sales' },
-  { name: 'andy',     displayName: 'Andy',     shirt: '#6fae6f', blurb: 'Cornell, a cappella' },
-  { name: 'kelly',    displayName: 'Kelly',    shirt: '#d16ba5', blurb: 'Customer service' },
-  { name: 'ryan',     displayName: 'Ryan',     shirt: '#3a3a44', blurb: 'The temp' },
-  { name: 'toby',     displayName: 'Toby',     shirt: '#9a8c5a', blurb: 'Human resources' },
-  { name: 'creed',    displayName: 'Creed',    shirt: '#6b7a4b', blurb: 'Quality assurance' },
-  { name: 'meredith', displayName: 'Meredith', shirt: '#b5544a', blurb: 'Supplier relations' },
+  { name: 'aijames',  code: '8EO', displayName: 'AI James', shirt: '#3d6fb5', blurb: 'Executive Officer' },
+  { name: 'rishi',    code: '8TO', displayName: 'Rishi',    shirt: '#2f8f8a', blurb: 'Technology Officer' },
+  { name: 'samantha', code: '8PO', displayName: 'Samantha', shirt: '#c8873a', blurb: 'Product Officer' },
+  { name: 'moira',    code: '8DO', displayName: 'Moira',    shirt: '#c2544e', blurb: 'Design Officer' },
+  { name: 'karen',    code: '8SO', displayName: 'Karen',    shirt: '#4a4f9e', blurb: 'Security Officer' },
+  { name: 'luis',     code: '8CO', displayName: 'Luis',     shirt: '#4f9e56', blurb: 'Ecosystem Officer' },
+  { name: 'zara',     code: '8MO', displayName: 'Zara',     shirt: '#8fae3c', blurb: 'Marketing Officer' },
+  { name: 'solomon',  code: '8GO', displayName: 'Solomon',  shirt: '#7a7a86', blurb: 'Governance Officer' },
 ];
 
 export const CAST_BY_NAME: Record<OfficeCharacterName, CastMember> =
   Object.fromEntries(OFFICE_CAST.map((c) => [c.name, c])) as Record<OfficeCharacterName, CastMember>;
 
-export const DEFAULT_CHARACTER: OfficeCharacterName = 'jim';
+export const DEFAULT_CHARACTER: OfficeCharacterName = 'aijames';
+
+/**
+ * Resolve a free-text agent name or officer code to a cast member.
+ *
+ * Returns null rather than a default when nothing matches. A seat labelled with
+ * the wrong officer is worse than a seat labelled with none, and the caller is
+ * the only place that knows whether a fallback is honest.
+ */
+export function castForAgent(agentName: string | undefined): CastMember | null {
+  const key = (agentName ?? '').toLowerCase();
+  if (!key.trim()) return null;
+  return (
+    OFFICE_CAST.find((c) => key.includes(c.code.toLowerCase()))
+    ?? OFFICE_CAST.find((c) => key.includes(c.name))
+    ?? null
+  );
+}
 
 export function hexToNumber(hex: string): number {
   return parseInt(hex.replace('#', ''), 16);

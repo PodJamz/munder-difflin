@@ -422,7 +422,10 @@ const DEFAULTS: HarnessConfig = {
   harnessHome: null,
   recentHives: [],
   registeredRepos: [],
-  autoMode: true,
+  // Unattended-by-default is the wrong default for a fork that runs against
+  // real repos. Auto mode lets agents act without a human in the loop, so it is
+  // opt-in here: the operator turns it on for a session they are watching.
+  autoMode: false,
   orchestratorMaySpawn: false,
   defaultCommand: 'claude',
   godProvider: 'claude',
@@ -437,13 +440,25 @@ const DEFAULTS: HarnessConfig = {
   maxConcurrentWorkers: 4,
   workerIdleTimeoutMinutes: 20,
   integrations: [],
-  defaultWorkerTokenCap: 0, // 0 = unlimited (human directive: NO per-worker cap)
+  // A real, finite per-worker ceiling. 0 meant unlimited, which makes a runaway
+  // loop cost-unbounded with nobody watching. 1e6 is not an arbitrary pick: the
+  // command centre already SHOWS 1_000_000 as the floor budget when no cap is
+  // set (CommandCenterPanel.tsx DEFAULT_TOKEN_CAP), so the config was
+  // contradicting its own UI. This makes the displayed number the true one.
+  // Raise it per agent, or in settings, when a job genuinely needs more.
+  defaultWorkerTokenCap: 1_000_000,
   semanticMemory: true,
   embeddingModel: 'minilm',
   missions: [OPS_STANDUP_MISSION],
   notifications: false,
   strongKeepalive: false,
-  autoUpdate: true,
+  // OFF, and it has to be off. The updater polls a GitHub releases feed and
+  // (before this change) auto-downloaded from it. Left on in a fork, a hardened
+  // build replaces itself with an upstream binary and every default above this
+  // line silently reverts. See updater.ts, where the feed is repointed at this
+  // fork and autoDownload is disabled, so this flag is defence in depth rather
+  // than the only thing standing between us and a self-reverting app.
+  autoUpdate: false,
   telemetryEnabled: true,
   multiWindow: true,
   tvShowOffices: false,

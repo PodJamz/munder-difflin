@@ -28,6 +28,7 @@ import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import type { AgentUsageSample } from './usage';
 import { COMMAND_GROUPS } from '../shared/claudeCommands';
+import { onHiveEvent } from './tableBridge';
 import {
   isClaudeProvider,
   isHiveAwareProvider,
@@ -2234,6 +2235,10 @@ export class HiveManager {
     if (!root) return;
     const line = JSON.stringify({ ts: Date.now(), ...event }) + '\n';
     try { appendFileSync(join(root, 'log.jsonl'), line, 'utf8'); } catch { /* noop */ }
+    // Forward to Table AFTER the durable write, never before: log.jsonl is the
+    // source of truth and must land whatever the bridge does. The bridge only
+    // reads, swallows its own failures, and is inert when the CLI is absent.
+    try { onHiveEvent(event, root); } catch { /* a bridge is never worth a log line */ }
   }
 
   /**

@@ -3,6 +3,7 @@ import { CharacterSprite, type Direction, type AnimState } from './CharacterSpri
 import { findPath } from './pathfinding';
 import type { TiledMapRenderer } from './TiledMapRenderer';
 import { ThoughtBubble } from './ThoughtBubble';
+import { prefersReducedMotion } from './reducedMotion';
 
 // Adapted from shahar061/the-office (office/characters/Character.ts).
 // Differences: keyed by our dynamic agentId (not a fixed role); seat tile +
@@ -730,33 +731,61 @@ export class Character {
     }
   }
 
+  /**
+   * Draw the status glyph above an agent.
+   *
+   * ─── Shape carries the meaning, colour only reinforces it ────────────────
+   *
+   * Each status has a DISTINCT SILHOUETTE, not just a distinct colour: blocked
+   * is a bar over a dot (an exclamation mark), success is a four-point star,
+   * compacting is a filled square, looping is a ring of four dots. A user with
+   * any form of colour vision deficiency reads the shape and loses nothing.
+   * Keep it that way: a new status needs a new shape, not just a new fill.
+   *
+   * ─── Reduced motion ──────────────────────────────────────────────────────
+   *
+   * Under `prefers-reduced-motion` every glyph is drawn STILL, at the mid point
+   * of the animation it would otherwise run. The information survives intact;
+   * only the movement is dropped. The success glyph still expires on its timer
+   * so it does not become a permanent star.
+   */
   private updateStatusGlyph(dt: number): void {
     if (this.statusGlyph === 'none') return;
     this.glyphElapsed += dt;
     const g = this.overlay;
     g.clear();
     const yTop = -34; // just above the 32px sprite
+    const still = prefersReducedMotion();
     if (this.statusGlyph === 'blocked') {
-      // pulsing "!" — blink ~2.5Hz
-      if (Math.floor(this.glyphElapsed / 0.4) % 2 === 0) {
+      // An exclamation mark: a 2x5 bar above a 2x2 dot.
+      //
+      // The blink is a 0.4s half-period, so a full on-off cycle is 0.8s: 1.25Hz.
+      // The comment here previously claimed ~2.5Hz, which double-counted the
+      // half-period. The COMMENT was the bug. 1.25Hz sits comfortably under the
+      // WCAG 2.3.1 three-flashes-per-second threshold, so the timing is correct
+      // and is deliberately left alone. Do not "fix" it to match the old note.
+      if (still || Math.floor(this.glyphElapsed / 0.4) % 2 === 0) {
         g.rect(-1, yTop, 2, 5).fill(0xff6b6b);
         g.rect(-1, yTop + 6, 2, 2).fill(0xff6b6b);
       }
     } else if (this.statusGlyph === 'success') {
-      // brief 4-point sparkle, auto-clears after 0.9s
-      const p = (Math.sin(this.glyphElapsed * 18) + 1) / 2;
+      // Four-point star, briefly. Auto-clears after 0.9s either way.
+      const p = still ? 0.5 : (Math.sin(this.glyphElapsed * 18) + 1) / 2;
       const s = 2 + p * 2;
       g.rect(-0.5, yTop - s, 1, s * 2).fill(0xffd93d);
       g.rect(-s, yTop - 0.5, s * 2, 1).fill(0xffd93d);
       if (this.glyphElapsed > 0.9) this.setStatusGlyph('none');
     } else if (this.statusGlyph === 'compacting') {
-      // #5C — violet box that rhythmically "packs down" (boxing up context).
-      const p = (Math.sin(this.glyphElapsed * 6) + 1) / 2; // 0..1
+      // Filled square that "packs down" (boxing up context). The fill is hue
+      // 258, inside the palette rule, and is NOT one of the banned 270-350
+      // violet-to-pink hues. Leave it.
+      const p = still ? 0.5 : (Math.sin(this.glyphElapsed * 6) + 1) / 2; // 0..1
       const s = 2 + p * 3;
       g.rect(-s, yTop - s, s * 2, s * 2).fill(0x9b7ede);
     } else if (this.statusGlyph === 'looping') {
-      // #5C — orange 4-dot warning ring with one lit dot spinning around it.
-      const idx = Math.floor(this.glyphElapsed * 8) % 4;
+      // Ring of four dots. Normally one lit dot travels the ring; held still,
+      // the top-left dot stays lit so the ring still reads as "one of four".
+      const idx = still ? 0 : Math.floor(this.glyphElapsed * 8) % 4;
       const pts: [number, number][] = [[-3, yTop - 3], [3, yTop - 3], [3, yTop + 3], [-3, yTop + 3]];
       for (let i = 0; i < 4; i++) {
         const [x, y] = pts[i];
