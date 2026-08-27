@@ -39,6 +39,10 @@ const REAL_FACTS = {
   head: 'abc1234'
 };
 
+/** Officer identities, as officerFor() now returns them. */
+const RISHI = { voice: 'Rishi', code: '8TO' };
+const NARRATOR = { voice: 'AIJames', code: null };
+
 function tmpHive() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'md-bridge-'));
   return root;
@@ -56,7 +60,7 @@ test('owner/repo parses out of both SSH and HTTPS remotes', () => {
 });
 
 test('the sign-off never invents a commit, a repo or a URL', () => {
-  const block = signOff({ id: 't1', title: 'Do the thing', status: 'done' }, NO_FACTS, 'Rishi');
+  const block = signOff({ id: 't1', title: 'Do the thing', status: 'done' }, NO_FACTS, RISHI);
   assert.match(block, /COMMIT:\s+No commit recorded/);
   assert.match(block, /PUSHED:\s+No git remote resolved/);
   assert.match(block, /ISSUE:\s+No linked issue/);
@@ -69,7 +73,7 @@ test('the sign-off uses the real hash and branch when the card recorded them', (
   const block = signOff(
     { id: 't1', title: 'Ship it', status: 'done', commit: 'deadbeef1234' },
     REAL_FACTS,
-    'Rishi'
+    RISHI
   );
   assert.match(block, /COMMIT:\s+deadbeef1234 on feat\/phase1-8gi-hardening/);
   assert.match(block, /PUSHED:\s+PodJamz\/munder-difflin feat\/phase1-8gi-hardening/);
@@ -77,13 +81,13 @@ test('the sign-off uses the real hash and branch when the card recorded them', (
 });
 
 test('a HEAD fallback is LABELLED as a fallback, not passed off as the commit', () => {
-  const block = signOff({ id: 't1', title: 'x', status: 'done' }, REAL_FACTS, 'Rishi');
+  const block = signOff({ id: 't1', title: 'x', status: 'done' }, REAL_FACTS, RISHI);
   assert.match(block, /COMMIT:\s+abc1234 \(repo HEAD at report time\)/);
 });
 
 test('a junk commit value is rejected rather than echoed into the block', () => {
   for (const bad of ['not-a-hash', '', 'HEAD', 12345, null]) {
-    const block = signOff({ id: 't1', title: 'x', status: 'done', commit: bad }, NO_FACTS, 'Rishi');
+    const block = signOff({ id: 't1', title: 'x', status: 'done', commit: bad }, NO_FACTS, RISHI);
     assert.match(block, /COMMIT:\s+No commit recorded/, `rejected: ${String(bad)}`);
   }
 });
@@ -94,7 +98,7 @@ test('a blocked card reports BLOCKED and quotes the open question as the ask', (
       id: 't1', title: 'Wire the payment webhook', status: 'blocked', assignee: '8TO Rishi',
       humanQA: [{ q: 'Which Stripe account should this use?' }, { q: 'answered one', a: 'yes' }]
     },
-    REAL_FACTS, 'FoodstackOS', 'Rishi'
+    REAL_FACTS, 'FoodstackOS', RISHI
   );
   assert.match(body, /⛔ Blocked/);
   assert.match(body, /Needs you:/);
@@ -106,7 +110,7 @@ test('a blocked card reports BLOCKED and quotes the open question as the ask', (
 test('a landed card says what changed and that nothing is needed', () => {
   const body = landingPost(
     { id: 't1', title: 'Add the export', status: 'done', result: 'Export lands as CSV, 40 rows verified.' },
-    REAL_FACTS, 'EasyRFP', 'AIJames'
+    REAL_FACTS, 'EasyRFP', NARRATOR
   );
   assert.match(body, /✅ Landed/);
   assert.match(body, /What changed: Export lands as CSV, 40 rows verified\./);
@@ -114,14 +118,14 @@ test('a landed card says what changed and that nothing is needed', () => {
 });
 
 test('a card with no recorded outcome says so rather than implying success', () => {
-  const body = landingPost({ id: 't1', title: 'Vague card', status: 'done' }, NO_FACTS, 'Personal', 'AIJames');
+  const body = landingPost({ id: 't1', title: 'Vague card', status: 'done' }, NO_FACTS, 'Personal', NARRATOR);
   assert.match(body, /No outcome was recorded on the card\./);
 });
 
 test('the launch post is written for a person, not as a transcript', () => {
   const body = launchPost(
     { id: 't1', title: 'Rebuild the office view', description: 'Rewire the cast to officers.', assignee: '8DO Moira' },
-    REAL_FACTS, '8GI'
+    REAL_FACTS, '8GI', { voice: 'Moira', code: '8DO' }
   );
   assert.match(body, /▶ Started: Rebuild the office view/);
   assert.match(body, /Workspace: 8GI/);
@@ -129,11 +133,60 @@ test('the launch post is written for a person, not as a transcript', () => {
   assert.ok(!body.includes('SIGN-OFF'), 'a sign-off belongs on the landing, not the launch');
 });
 
-test('officer voice comes from the assignee and falls back to the narrator', () => {
-  assert.equal(officerFor('8TO Rishi'), 'Rishi');
-  assert.equal(officerFor('8so'), 'Karen');
-  assert.equal(officerFor('some contractor'), 'AIJames');
-  assert.equal(officerFor(undefined), 'AIJames');
+test('officer identity is taken from a declared code, never inferred', () => {
+  // A declared code, alone or leading a label, is a declaration.
+  assert.deepEqual(officerFor('8TO'), { voice: 'Rishi', code: '8TO' });
+  assert.deepEqual(officerFor('8TO Rishi'), { voice: 'Rishi', code: '8TO' });
+  assert.deepEqual(officerFor('  @8so  '), { voice: 'Karen', code: '8SO' });
+  assert.deepEqual(officerFor('8go'), { voice: 'Solomon', code: '8GO' });
+});
+
+test('an undeclared assignee is reported as undeclared, not guessed', () => {
+  for (const undeclared of [undefined, '', '   ', 'some contractor', 'unassigned']) {
+    assert.deepEqual(officerFor(undeclared), { voice: 'AIJames', code: null });
+  }
+});
+
+test('a name containing an officer name or code does NOT claim that officer', () => {
+  // The regression this replaces: substring containment let any assignee
+  // merely mentioning an officer speak as that officer.
+  assert.equal(officerFor('a contractor named karen').code, null);
+  assert.equal(officerFor('karen from accounts').code, null);
+  assert.equal(officerFor('not-8so-at-all').code, null);
+  assert.equal(officerFor('rishi8to').code, null);
+  // A bare display name is a label, not a declaration.
+  assert.equal(officerFor('Rishi').code, null);
+  assert.equal(officerFor('Karen').code, null);
+});
+
+test('officerFor cannot be steered by inherited Object properties', () => {
+  // The lookup is a plain-object index; guard the prototype-pollution shape.
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.deepEqual(officerFor(key), { voice: 'AIJames', code: null });
+  }
+});
+
+test('an undeclared owner is labelled as such in both posts', () => {
+  const undeclared = officerFor('a contractor named karen');
+  const declared = officerFor('8TO');
+  const task = { id: 't1', title: 'Ship it', status: 'done', assignee: 'a contractor named karen' };
+
+  const launch = launchPost(task, REAL_FACTS, 'ws', undeclared);
+  const landing = landingPost(task, REAL_FACTS, 'ws', undeclared);
+
+  // Both posts label the owner the same way: the two must never disagree.
+  for (const body of [launch, landing]) {
+    assert.match(body, /Owner: a contractor named karen \(no officer declared\)/);
+    assert.doesNotMatch(body, /Karen/, 'the officer is never named by an undeclared card');
+  }
+  // Only the landing post carries a SIGN-OFF, and the narrator speaks it.
+  assert.match(landing, /say -v AIJames/);
+
+  // A declared card carries no disclaimer and speaks in its own voice.
+  const ok = landingPost({ ...task, assignee: '8TO' }, REAL_FACTS, 'ws', declared);
+  assert.match(ok, /Owner: 8TO$/m);
+  assert.doesNotMatch(ok, /no officer declared/);
+  assert.match(ok, /say -v Rishi/);
 });
 
 test('a malformed tasks.json yields nothing instead of throwing', () => {
@@ -186,7 +239,7 @@ test('git facts are read from a real repository, not guessed', () => {
 
   const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const facts = { path: root, remote: 'git@github.com:PodJamz/example.git', branch: 'trunk', head };
-  const block = signOff({ id: 't1', title: 'x', status: 'done' }, facts, 'Rishi');
+  const block = signOff({ id: 't1', title: 'x', status: 'done' }, facts, RISHI);
   assert.match(block, new RegExp(`COMMIT:\\s+${head} \\(repo HEAD at report time\\) on trunk`));
   assert.match(block, /PUSHED:\s+PodJamz\/example trunk/);
 });
