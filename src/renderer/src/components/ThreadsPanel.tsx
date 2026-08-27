@@ -48,6 +48,8 @@ function groupThreads(msgs: HiveMessage[]): Thread[] {
 export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
   const [messages, setMessages] = useState<HiveMessage[]>([]);
   const [openThreads, setOpenThreads] = useState<Record<string, boolean>>({});
+  /** Per-thread send failure, shown next to the draft it belongs to. */
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -66,14 +68,34 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
 
   const threads = useMemo(() => groupThreads(messages), [messages]);
 
+  /**
+   * Reply into a thread.
+   *
+   * The draft is cleared ONLY on a confirmed send. hiveSend reports failure by
+   * returning { ok: false }, not by throwing, so an unchecked call made a
+   * rejected send look identical to a delivered one: the box emptied, the human
+   * assumed the agent had been told, and nothing had moved. A reply that
+   * silently evaporates is worse than a button that visibly fails, because only
+   * one of the two gets retried.
+   */
   const sendReply = async (last: HiveMessage) => {
     const body = (drafts[last.conversation] ?? '').trim();
     if (!body) return;
-    await window.cth.hiveSend({
-      to: last.from, act: 'inform', conversation: last.conversation,
-      in_reply_to: last.id, subject: 'Re: ' + last.subject, body
-    }, 'human');
-    setDrafts(d => ({ ...d, [last.conversation]: '' }));
+    setErrors(e => ({ ...e, [last.conversation]: '' }));
+    try {
+      const res = await window.cth.hiveSend({
+        to: last.from, act: 'inform', conversation: last.conversation,
+        in_reply_to: last.id, subject: 'Re: ' + last.subject, body
+      }, 'human');
+      if (!res?.ok) throw new Error(res?.error || 'the hive did not accept the message');
+      setDrafts(d => ({ ...d, [last.conversation]: '' }));
+    } catch (err) {
+      // Keep the draft. It is the only copy the human has.
+      setErrors(e => ({
+        ...e,
+        [last.conversation]: `Not sent: ${err instanceof Error ? err.message : 'unknown error'}. Your reply is still here.`
+      }));
+    }
   };
 
   if (threads.length === 0) {
@@ -154,6 +176,11 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
                       border: 'none', boxShadow: 'inset 0 0 0 2px var(--cth-ink-700)'
                     }}
                   />
+                  {errors[thread.conversation] && (
+                    <span role="alert" style={{ fontSize: 12, color: 'var(--cth-coral)' }}>
+                      {errors[thread.conversation]}
+                    </span>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <PixelButton size="sm" onClick={() => sendReply(last)} disabled={!(drafts[thread.conversation] ?? '').trim()}>
                       Send

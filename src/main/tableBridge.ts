@@ -175,7 +175,7 @@ function repoForTask(task: LedgerTask, root: string): string {
  * placeholder so a reader can tell "we did not check" apart from "there was
  * nothing". That distinction is the entire point of the block.
  */
-function signOff(task: LedgerTask, facts: RepoFacts, officer: string): string {
+function signOff(task: LedgerTask, facts: RepoFacts, id: OfficerIdentity): string {
   const cardCommit = typeof task.commit === 'string' && /^[0-9a-f]{7,40}$/i.test(task.commit.trim())
     ? task.commit.trim().slice(0, 12)
     : null;
@@ -192,7 +192,7 @@ function signOff(task: LedgerTask, facts: RepoFacts, officer: string): string {
 
   return [
     'SIGN-OFF:',
-    `  VOICE:    say -v ${officer} "${oneLine(task.title ?? task.id)}"`,
+    `  VOICE:    say -v ${id.voice} "${oneLine(task.title ?? task.id)}"`,
     '  VALIDATE: Not deployed by this task',
     '  VISUAL:   Deploy pending',
     `  COMMIT:   ${commitLine}`,
@@ -216,13 +216,13 @@ function clip(s: string | undefined, max: number): string | null {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-function launchPost(task: LedgerTask, facts: RepoFacts, wsLabel: string): string {
+function launchPost(task: LedgerTask, facts: RepoFacts, wsLabel: string, id: OfficerIdentity): string {
   const lines = [
     `▶ Started: ${oneLine(task.title ?? task.id)}`,
     '',
     `Workspace: ${wsLabel}`,
     `Repo: ${ownerRepo(facts.remote) ?? facts.path}${facts.branch ? ` (${facts.branch})` : ''}`,
-    `Owner: ${task.assignee ?? 'unassigned'}`
+    `Owner: ${ownerLine(task, id)}`
   ];
   const what = clip(task.description, 400);
   if (what) lines.push('', `What it is: ${what}`);
@@ -230,14 +230,14 @@ function launchPost(task: LedgerTask, facts: RepoFacts, wsLabel: string): string
   return lines.join('\n');
 }
 
-function landingPost(task: LedgerTask, facts: RepoFacts, wsLabel: string, officer: string): string {
+function landingPost(task: LedgerTask, facts: RepoFacts, wsLabel: string, id: OfficerIdentity): string {
   const blocked = task.status === 'blocked';
   const lines = [
     `${blocked ? '⛔ Blocked' : '✅ Landed'}: ${oneLine(task.title ?? task.id)}`,
     '',
     `Workspace: ${wsLabel}`,
     `Repo: ${ownerRepo(facts.remote) ?? facts.path}${facts.branch ? ` (${facts.branch})` : ''}`,
-    `Owner: ${task.assignee ?? 'unassigned'}`
+    `Owner: ${ownerLine(task, id)}`
   ];
 
   const result = clip(task.result, 700);
@@ -256,26 +256,71 @@ function landingPost(task: LedgerTask, facts: RepoFacts, wsLabel: string, office
     lines.push('', 'Needs you: nothing.');
   }
 
-  lines.push('', signOff(task, facts, officer));
+  lines.push('', signOff(task, facts, id));
   return lines.join('\n');
 }
 
 /**
- * Officer voice for a card, by its assignee. Unknown assignees get the narrator
- * rather than a guessed officer, per the voice contract: identity is declared,
- * never inferred.
+ * Officer identity for a card. Identity is DECLARED, never inferred.
+ *
+ * `assignee` is free text. The realtime agent writes it from a spoken phrase
+ * (see realtime/actions.ts, "Agent id/name to own it") and in a fork any writer
+ * can set it to anything. The previous rule here was substring containment, so
+ * any assignee merely CONTAINING "karen" spoke as the Security Officer. That is
+ * harmless while the value only picks a TTS voice and is a misattribution
+ * primitive the moment officer identity carries any weight at all.
+ *
+ * So the rule is: the FIRST token of the assignee, matched exactly against the
+ * eight officer codes. "8TO" and "8TO Rishi" declare 8TO. "a contractor named
+ * karen" declares nothing, and neither does the bare display name "Rishi" - a
+ * name is a label, a code is a declaration.
+ *
+ * Scope, stated honestly: this removes accidental misattribution and makes a
+ * declaration explicit and auditable. It does NOT authenticate the declarer.
+ * Nothing here can, because the ledger has no notion of who wrote a card, and
+ * inventing one is a whole trust substrate rather than a bug fix.
+ *
+ * The registry itself lives in 8gent-code (packages/table/officers.ts) and is
+ * deliberately NOT vendored into this fork. The map below is not that registry:
+ * it is the eight code -> TTS voice bindings the SIGN-OFF line needs in order to
+ * emit a runnable `say` command, and it resolves nothing that was not declared.
  */
 const OFFICER_VOICE: Record<string, string> = {
   '8eo': 'AIJames', '8to': 'Rishi', '8po': 'Samantha', '8do': 'Moira',
   '8so': 'Karen', '8co': 'Luis', '8mo': 'Zara', '8go': 'Solomon'
 };
 
-function officerFor(assignee: string | undefined): string {
-  const key = (assignee ?? '').toLowerCase();
-  for (const [code, voice] of Object.entries(OFFICER_VOICE)) {
-    if (key.includes(code) || key.includes(voice.toLowerCase())) return voice;
-  }
-  return 'AIJames';
+/** The default narrator, per the voice contract: no declaration, no officer. */
+const NARRATOR = 'AIJames';
+
+interface OfficerIdentity {
+  /**
+   * Voice for the SIGN-OFF line. Always a runnable voice - the narrator when
+   * the card declared no officer, so the block stays copy-pasteable.
+   */
+  voice: string;
+  /** The declared officer code, upper case, or null when none was declared. */
+  code: string | null;
+}
+
+function officerFor(assignee: string | undefined): OfficerIdentity {
+  const first = String(assignee ?? '').trim().split(/\s+/, 1)[0] ?? '';
+  const key = first.replace(/^@+/, '').toLowerCase();
+  const voice = Object.prototype.hasOwnProperty.call(OFFICER_VOICE, key)
+    ? OFFICER_VOICE[key]
+    : undefined;
+  return voice ? { voice, code: key.toUpperCase() } : { voice: NARRATOR, code: null };
+}
+
+/**
+ * The Owner line, which must never read as an officer attribution the card did
+ * not make. An undeclared owner is labelled as such rather than quietly
+ * rendered the same way a declared one is: absent beats wrong.
+ */
+function ownerLine(task: LedgerTask, id: OfficerIdentity): string {
+  const raw = clip(task.assignee, 80);
+  if (!raw) return 'unassigned';
+  return id.code ? raw : `${raw} (no officer declared)`;
 }
 
 /** Enqueue one post. Detached, timed out, and silent whatever happens. */
@@ -351,12 +396,13 @@ export function onHiveEvent(event: Record<string, unknown>, root: string | null)
       const facts = repoFacts(repoPath);
       const ws = workspaceForRepo(facts.path, facts.remote ?? undefined);
       const team = teamSlugForRepo(facts.path);
+      // Resolved once, so the start post and the landing post can never
+      // attribute the same card to two different owners.
+      const id = officerFor(task.assignee);
       enqueuePost(
         ws.id,
         team,
-        launched
-          ? launchPost(task, facts, ws.label)
-          : landingPost(task, facts, ws.label, officerFor(task.assignee))
+        launched ? launchPost(task, facts, ws.label, id) : landingPost(task, facts, ws.label, id)
       );
     }
   } catch {
