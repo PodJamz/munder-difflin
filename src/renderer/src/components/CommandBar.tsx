@@ -17,13 +17,21 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
   const [mode, setMode] = useState<Mode>('free');
   const [text, setText] = useState('');
 
+  // No handler means no destination: nothing this box accepts can reach anyone.
+  // It previously took the text, dropped it on an optional call and cleared
+  // itself, which is the shape of a successful send. An input that cannot act
+  // on what it is given must say so rather than pantomime delivery, so with no
+  // onSend the bar renders disabled and labelled read-only.
+  const readOnly = typeof onSend !== 'function';
+
   const send = () => {
-    if (!text.trim()) return;
-    onSend?.(text);
+    if (readOnly || !text.trim()) return;
+    onSend(text);
     setText('');
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (readOnly) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       send();
@@ -73,7 +81,13 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
             value={text}
             onChange={e => setText(e.target.value)}
             onKeyDown={onKey}
-            placeholder={blocked ? "Ada needs you..." : busy ? "Ada is working..." : "Type a command"}
+            disabled={readOnly}
+            aria-readonly={readOnly}
+            placeholder={
+              readOnly
+                ? 'Read-only: this view cannot send'
+                : blocked ? 'Waiting on you...' : busy ? 'Working...' : 'Type a command'
+            }
             style={{
               flex: 1,
               padding: '4px 6px 2px',
@@ -87,15 +101,20 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
               outline: 'none'
             }}
           />
-          <PixelButton variant="primary" size="md" onClick={send}>
+          <PixelButton variant="primary" size="md" onClick={send} disabled={readOnly}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               send <Icon name="arrow-right" />
             </span>
           </PixelButton>
         </div>
       </PixelPanel>
-      {busy && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>Ada is mid-tool. Queue or hit pause.</span>}
-      {blocked && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>Approval needed.</span>}
+      {readOnly && (
+        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+          Read-only. This bar has no destination wired, so nothing typed here would be sent.
+        </span>
+      )}
+      {!readOnly && busy && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>Mid-tool. Queue or hit pause.</span>}
+      {!readOnly && blocked && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>Approval needed.</span>}
     </div>
   );
 }
